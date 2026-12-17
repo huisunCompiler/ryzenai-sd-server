@@ -255,6 +255,10 @@ elseif(UNIX AND NOT APPLE)
     endif()
 endif()
 
+# Standalone numeric checks, built explicitly without a model or runtime.
+add_executable(scheduler-check EXCLUDE_FROM_ALL test/scheduler_check.cpp src/scheduler.cpp)
+target_include_directories(scheduler-check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include/sd)
+
 # Installation rules
 install(TARGETS ryzenai-sd-server
     RUNTIME DESTINATION bin

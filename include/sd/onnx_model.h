@@ -15,7 +15,8 @@ class OnnxModel {
 public:
     OnnxModel(const std::string& model_path,
               Ort::SessionOptions& options,
-              Ort::Env& env);
+              Ort::Env& env,
+              bool is_t5 = false);
 
     // Run inference with explicit input/output names
     std::vector<Ort::Value> run(

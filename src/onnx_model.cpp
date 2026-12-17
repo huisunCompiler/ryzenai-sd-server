@@ -13,6 +13,7 @@
 #ifdef _WIN32
 #define NOMINMAX
 #include <windows.h>
+#include <dml_provider_factory.h>
 #endif
 
 namespace fs = std::filesystem;
@@ -20,6 +21,25 @@ namespace fs = std::filesystem;
 namespace sd_npu {
 
 namespace {
+
+#ifdef _WIN32
+void check_t5_assignment(const Ort::Session& session) {
+    // CPU auxiliary ops are fine; the quantized projections must use DirectML.
+    size_t projections = 0;
+    for (const auto& graph : session.GetEpGraphAssignmentInfo()) {
+        for (const auto& node : graph.GetNodes()) {
+            if (node.GetOperatorType() != "MatMulNBits") continue;
+            if (graph.GetEpName() != "DmlExecutionProvider")
+                throw std::runtime_error("INT4 T5 MatMulNBits assigned to " + graph.GetEpName());
+            ++projections;
+        }
+    }
+    if (!projections)
+        throw std::runtime_error("No INT4 T5 MatMulNBits assigned to DirectML");
+    std::cout << "INT4 T5 DmlExecutionProvider MatMulNBits=" << projections
+              << " (auxiliary CPU nodes allowed)" << std::endl;
+}
+#endif
 
 // The vendor RyzenAI NPU execution provider occasionally returns all-NaN
 // tensors or a hard AIE command timeout on an otherwise-valid inference call
@@ -72,7 +92,8 @@ bool is_transient_npu_error(const Ort::Exception& e) {
 
 OnnxModel::OnnxModel(const std::string& model_path,
                      Ort::SessionOptions& /*base_options*/,
-                     Ort::Env& env)
+                     Ort::Env& env,
+                     [[maybe_unused]] bool is_t5)
     : model_path_(model_path) {
 
     std::cout << "Loading ONNX model: " << model_path << std::endl;
@@ -191,8 +212,19 @@ OnnxModel::OnnxModel(const std::string& model_path,
     // Create session
     auto start_session = std::chrono::high_resolution_clock::now();
 #ifdef _WIN32
+    const bool use_dml = is_t5 && !has_cache && model_dir.filename() == "text_encoder_3_int4"
+                         && fs::path(model_path).filename() == "model.onnx";
+    if (use_dml) {
+        const void* api = nullptr;
+        Ort::ThrowOnError(Ort::GetApi().GetExecutionProviderApi("DML", ORT_API_VERSION, &api));
+        model_options.DisableMemPattern().SetExecutionMode(ExecutionMode::ORT_SEQUENTIAL);
+        model_options.AddConfigEntry("session.record_ep_graph_assignment_info", "1");
+        Ort::ThrowOnError(static_cast<const OrtDmlApi*>(api)->SessionOptionsAppendExecutionProvider_DML(
+            model_options, 0));
+    }
     std::wstring wpath(model_path.begin(), model_path.end());
     session_ = std::make_unique<Ort::Session>(env, wpath.c_str(), model_options);
+    if (use_dml) check_t5_assignment(*session_);
 #else
     session_ = std::make_unique<Ort::Session>(env, model_path.c_str(), model_options);
 #endif
