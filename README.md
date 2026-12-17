@@ -308,6 +308,11 @@ All endpoints return responses in OpenAI Images API format.
 
 ## Testing
 
+For a serial Windows text-to-image regression against pinned public checkpoints,
+see [NPU regression](tools/npu_regression.md). It checks HTTP images, per-request
+XRT activity and, for INT4 T5, DirectML placement and repeatability. This tests
+the native server directly; it does not register models in a client.
+
 ```bash
 cd test
 pip install -r requirements.txt
