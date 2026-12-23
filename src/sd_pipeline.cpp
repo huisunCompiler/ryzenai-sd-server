@@ -390,8 +390,12 @@ void SDPipeline::load_onnx_models() {
         const bool is_t5 =
             (config_.variant == ModelVariant::FLUX1_SCHNELL && entry.type == ComponentType::TEXT_ENCODER_2) ||
             (is_sd3_family(config_.variant) && entry.type == ComponentType::TEXT_ENCODER_3);
+        // Match GenAI-SD's FluxPipelineTrigger: only the Schnell transformer
+        // opts in, not the VAE or FLUX.2's similarly named DD graph.
+        const bool schnell_transformer = config_.variant == ModelVariant::FLUX1_SCHNELL &&
+                                         entry.type == ComponentType::TRANSFORMER;
         components_[entry.type] = std::make_unique<OnnxModel>(
-            entry.path, session_options_, env_, is_t5);
+            entry.path, session_options_, env_, is_t5, schnell_transformer ? 25.0 : 0.0);
     }
     // ControlNet (optional)
     if (!config_.controlnet_type.empty() &&

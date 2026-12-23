@@ -38,6 +38,12 @@ Key Features:
 The variant is **auto-detected** from the model directory structure. SD3 Medium
 additionally supports **ControlNet** (Canny, Pose, Tile, Depth).
 
+On Windows, the FLUX.1 Schnell NPU transformer shares constant buffers when
+the estimated graphics memory budget is below 25 GiB. The estimate uses
+physical RAM and `SystemPartitionCommitLimitPercentage` (50% by default).
+Look for `fusion_opt_enable_shared_const_buffers=1` in the model load log.
+This does not change Windows settings or other model sessions.
+
 ## Building from Source
 
 ### Prerequisites
