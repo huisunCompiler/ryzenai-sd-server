@@ -23,6 +23,31 @@ namespace sd_npu {
 namespace {
 
 #ifdef _WIN32
+// Match GenAI-SD's estimate of the Windows graphics memory budget. This is
+// based on total physical memory, not free RAM at the time the model loads.
+bool use_shared_constants(double threshold_gib) {
+    if (threshold_gib <= 0.0) return false;
+
+    MEMORYSTATUSEX memory{};
+    memory.dwLength = sizeof(memory);
+    if (!GlobalMemoryStatusEx(&memory)) {
+        std::cerr << "  Warning: cannot determine physical memory; keeping default DD buffers\n";
+        return false;
+    }
+    DWORD percent = 0;
+    DWORD size = sizeof(percent);
+    const auto status = RegGetValueW(
+        HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers\\MemoryManager",
+        L"SystemPartitionCommitLimitPercentage", RRF_RT_REG_DWORD, nullptr, &percent, &size);
+    if (status != ERROR_SUCCESS || percent > 100) percent = 50;
+
+    constexpr double bytes_per_gib = 1024.0 * 1024 * 1024;
+    const double shared_gib = (memory.ullTotalPhys / bytes_per_gib) * percent / 100.0;
+    std::cout << "  Estimated shared memory: " << shared_gib
+              << " GiB, threshold: " << threshold_gib << " GiB\n";
+    return shared_gib < threshold_gib;
+}
+
 void check_t5_assignment(const Ort::Session& session) {
     // CPU auxiliary ops are fine; the quantized projections must use DirectML.
     size_t projections = 0;
@@ -93,7 +118,8 @@ bool is_transient_npu_error(const Ort::Exception& e) {
 OnnxModel::OnnxModel(const std::string& model_path,
                      Ort::SessionOptions& /*base_options*/,
                      Ort::Env& env,
-                     [[maybe_unused]] bool is_t5)
+                     [[maybe_unused]] bool is_t5,
+                     [[maybe_unused]] double low_memory_threshold_gib)
     : model_path_(model_path) {
 
     std::cout << "Loading ONNX model: " << model_path << std::endl;
@@ -137,6 +163,15 @@ OnnxModel::OnnxModel(const std::string& model_path,
         if (!fs::exists(ops_path))
             ops_path = L"C:/Program Files/RyzenAI/1.9.0/deployment/onnxruntime_providers_ryzenai.dll";
         if (fs::exists(ops_path)) {
+            // The custom op needs the DD model directory (not its cache/)
+            // as the constant key exactly when sharing is enabled.
+            std::string const_key;
+            if (use_shared_constants(low_memory_threshold_gib)) {
+                model_options.AddConfigEntry("fusion_opt_enable_shared_const_buffers", "1");
+                const_key = model_dir.generic_string();
+                std::cout << "  fusion_opt_enable_shared_const_buffers=1"
+                          << " onnx_custom_ops_const_key=" << const_key << std::endl;
+            }
             std::wstring ops_dir = ops_path.parent_path().wstring();
             AddDllDirectory(ops_dir.c_str());
 
@@ -180,7 +215,7 @@ OnnxModel::OnnxModel(const std::string& model_path,
                 if (!ryzen_devices.empty()) {
                     std::unordered_map<std::string, std::string> ep_options = {
                         {"dd_cache", dd_posix},
-                        {"onnx_custom_ops_const_key", ""},
+                        {"onnx_custom_ops_const_key", const_key},
                         {"compile_fusion_rt", "0"},
                     };
                     if (has_external_data) {

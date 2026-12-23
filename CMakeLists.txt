@@ -152,7 +152,7 @@ if(WIN32)
         _WIN32_WINNT=0x0A00
         _CRT_SECURE_NO_WARNINGS
     )
-    target_link_libraries(ryzenai-sd-server PRIVATE winhttp ws2_32)
+    target_link_libraries(ryzenai-sd-server PRIVATE winhttp ws2_32 advapi32)
 
     # Compiler warnings
     target_compile_options(ryzenai-sd-server PRIVATE /W4 /WX-)

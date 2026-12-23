@@ -16,7 +16,8 @@ public:
     OnnxModel(const std::string& model_path,
               Ort::SessionOptions& options,
               Ort::Env& env,
-              bool is_t5 = false);
+              bool is_t5 = false,
+              double low_memory_threshold_gib = 0.0);
 
     // Run inference with explicit input/output names
     std::vector<Ort::Value> run(

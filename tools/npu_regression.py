@@ -247,6 +247,17 @@ def render(exe, snapshot, name, out, reference, before_run=False):
             print("GET /v1/internal/model_info", info, f"startup_s={time.perf_counter()-t:.3f}")
             text = log.read_text(errors="replace")
             check(f"Creating variant components for: {variant}\n" in text, "wrong registry variant")
+            if not before_run and sys.platform == "win32":
+                budgets = re.findall(r"Estimated shared memory: ([\d.]+) GiB, threshold: 25 GiB", text)
+                check(len(budgets) == int(variant == "flux1-schnell"), "unexpected DD memory check")
+                keys = re.findall(r"fusion_opt_enable_shared_const_buffers=1 onnx_custom_ops_const_key=(.+)", text)
+                expected = []
+                if budgets and float(budgets[0]) < 25:
+                    dd = snapshot / "transformer/dynamic/dd"
+                    if not (dd / "replaced.onnx").exists():
+                        dd = snapshot / "transformer/dd"
+                    expected = [dd.as_posix()]
+                check(keys == expected, f"wrong shared constant keys: {keys}, expected {expected}")
             ep = [line for line in text.splitlines() if "Appending RyzenAI EP" in line]
             dit = name in DML_T5_MODELS or name == "flux2-klein-4b"
             for comp in ("transformer" if dit else "unet", "vae_decoder"):
